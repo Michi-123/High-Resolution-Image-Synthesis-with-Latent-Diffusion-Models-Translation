@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Latent Diffusion Models 論文日本語訳</title>
+<script>
+MathJax = {
+  tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
+  svg: { fontCache: 'global' }
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js" async></script>
+<style>
+  :root {
+    --bg: #121212;
+    --fg: #e0e0e0;
+    --accent: #bb86fc;
+    --border: #333;
+    --code-bg: #1e1e1e;
+  }
+  body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    line-height: 1.7;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem;
+  }
+  h1, h2, h3, h4 {
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.3em;
+  }
+  h1 { font-size: 1.8rem; }
+  h2 { font-size: 1.4rem; margin-top: 2.5rem; }
+  h3 { font-size: 1.2rem; margin-top: 2rem; }
+  .original {
+    background-color: var(--code-bg);
+    border-left: 3px solid #555;
+    padding: 0.8rem 1rem;
+    margin: 1rem 0;
+    font-style: italic;
+    color: #aaa;
+    font-size: 0.95rem;
+  }
+  .translation {
+    margin: 1rem 0 2rem 0;
+  }
+  .figure-ref {
+    background-color: #1a1a2e;
+    border: 1px dashed var(--accent);
+    padding: 0.5rem 1rem;
+    margin: 1rem 0;
+    font-size: 0.9rem;
+    color: var(--accent);
+  }
+  .equation {
+    text-align: center;
+    margin: 1.5rem 0;
+    font-size: 1.1rem;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 1rem 0;
+    font-size: 0.9rem;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 0.4rem 0.6rem;
+    text-align: left;
+  }
+  th { background-color: #1e1e1e; }
+  a { color: var(--accent); }
+  .note { font-size: 0.85rem; color: #999; }
+</style>
+</head>
+<body>
+
+<h1>Latent Diffusion Models による高解像度画像合成</h1>
+<p class="note">原論文: Robin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, Björn Ommer. "High-Resolution Image Synthesis with Latent Diffusion Models." arXiv:2112.10752v2 [cs.CV], 2022.</p>
+
+<h2>Abstract（要旨）</h2>
+<div class="original">
+By decomposing the image formation process into a sequential application of denoising autoencoders, diffusion models (DMs) achieve state-of-the-art synthesis results on image data and beyond. Additionally, their formulation allows for a guiding mechanism to control the image generation process without retraining. However, since these models typically operate directly in pixel space, optimization of powerful DMs often consumes hundreds of GPU days and inference is expensive due to sequential evaluations. To enable DM training on limited computational resources while retaining their quality and flexibility, we apply them in the latent space of powerful pretrained autoencoders. In contrast to previous work, training diffusion models on such a representation allows for the first time to reach a near-optimal point between complexity reduction and detail preservation, greatly boosting visual fidelity. By introducing cross-attention layers into the model architecture, we turn diffusion models into powerful and flexible generators for general conditioning inputs such as text or bounding boxes and high-resolution synthesis becomes possible in a convolutional manner. Our latent diffusion models (LDMs) achieve new state-of-the-art scores for image inpainting and class-conditional image synthesis and highly competitive performance on various tasks, including text-to-image synthesis, unconditional image generation and super-resolution, while significantly reducing computational requirements compared to pixel-based DMs.
+</div>
+<div class="translation">
+画像形成過程をノイズ除去オートエンコーダの逐次適用に分解することで、拡散モデル（DM）は画像データおよびその先の領域で最先端の合成結果を達成する。さらに、その定式化は再学習なしに画像生成過程を制御するためのガイダンス機構を可能にする。しかし、これらのモデルは通常ピクセル空間で直接動作するため、強力なDMの最適化はしばしば数百GPU日を消費し、逐次評価のため推論も高コストである。限られた計算資源でDMの訓練を可能にしつつ品質と柔軟性を維持するため、我々は強力な事前学習済みオートエンコーダの潜在空間でDMを適用する。従来研究とは異なり、そのような表現上で拡散モデルを訓練することで、複雑性削減と詳細保持の間のほぼ最適な点に初めて到達でき、視覚的忠実度を大幅に向上させる。モデルアーキテクチャにクロスアテンション層を導入することで、拡散モデルをテキストやバウンディングボックスなどの一般的な条件入力に対する強力かつ柔軟な生成器に変え、高解像度合成が畳み込み的に可能になる。我々の潜在拡散モデル（LDM）は、画像インペインティングとクラス条件付き画像合成で新たな最先端スコアを達成し、テキストから画像への合成、無条件画像生成、超解像を含む様々なタスクで非常に競争力のある性能を示しつつ、ピクセルベースDMと比較して計算要件を大幅に削減する。
+</div>
+
+<h2>1. Introduction（はじめに）</h2>
+<div class="original">
+Image synthesis is one of the computer vision fields with the most spectacular recent development, but also among those with the greatest computational demands. Especially high-resolution synthesis of complex, natural scenes is presently dominated by scaling up likelihood-based models, potentially containing billions of parameters in autoregressive (AR) transformers [66,67]. In contrast, the promising results of GANs [3, 27, 40] have been revealed to be mostly confined to data with comparably limited variability as their adversarial learning procedure does not easily scale to modeling complex, multi-modal distributions. Recently, diffusion models [82], which are built from a hierarchy of denoising autoencoders, have shown to achieve impressive results in image synthesis [30,85] and beyond [7,45,48,57], and define the state-of-the-art in class-conditional image synthesis [15,31] and super-resolution [72]. Moreover, even unconditional DMs can readily be applied to tasks such as inpainting and colorization [85] or stroke-based synthesis [53], in contrast to other types of generative models [19,46,69]. Being likelihood-based models, they do not exhibit mode-collapse and training instabilities as GANs and, by heavily exploiting parameter sharing, they can model highly complex distributions of natural images without involving billions of parameters as in AR models [67].
+</div>
+<div class="translation">
+画像合成は近年最も目覚ましい発展を遂げたコンピュータビジョン分野の一つであるが、同時に最も計算需要の大きい分野の一つでもある。特に複雑な自然シーンの高解像度合成は、現在、自己回帰（AR）トランスフォーマー[66,67]において数十億のパラメータを含み得る尤度ベースモデルのスケールアップによって支配されている。対照的に、GAN[3,27,40]の有望な結果は、その敵対的学習手続きが複雑な多峰分布のモデリングに容易にスケールしないため、比較的限られた変動性を持つデータに主に限定されることが明らかになっている。最近、ノイズ除去オートエンコーダの階層から構築される拡散モデル[82]は、画像合成[30,85]およびその先[7,45,48,57]で印象的な結果を達成し、クラス条件付き画像合成[15,31]と超解像[72]で最先端を定義している。さらに、無条件DMでさえ、他のタイプの生成モデル[19,46,69]とは対照的に、インペインティングやカラー化[85]、ストロークベース合成[53]などのタスクに容易に適用できる。尤度ベースモデルであるため、GANのようなモード崩壊や訓練不安定性を示さず、パラメータ共有を高度に活用することで、ARモデル[67]のように数十億のパラメータを伴わずに自然画像の高度に複雑な分布をモデル化できる。
+</div>
+
+<div class="figure-ref">図1: より穏やかなダウンサンプリングで達成可能な品質の上限を向上。DIV2K検証セットの画像を512² pxで評価。空間ダウンサンプリング係数をfで表す。再構成FIDとPSNRはImageNet-valで計算。（原論文Fig.1参照）</div>
+
+<h3>高解像度画像合成の民主化</h3>
+<div class="original">
+DMs belong to the class of likelihood-based models, whose mode-covering behavior makes them prone to spend excessive amounts of capacity (and thus compute resources) on modeling imperceptible details of the data [16, 73]. Although the reweighted variational objective [30] aims to address this by undersampling the initial denoising steps, DMs are still computationally demanding, since training and evaluating such a model requires repeated function evaluations (and gradient computations) in the high-dimensional space of RGB images. As an example, training the most powerful DMs often takes hundreds of GPU days (e.g. 150 - 1000 V100 days in [15]) and repeated evaluations on a noisy version of the input space render also inference expensive, so that producing 50k samples takes approximately 5 days [15] on a single A100 GPU. This has two consequences for the research community and users in general: Firstly, training such a model requires massive computational resources only available to a small fraction of the field, and leaves a huge carbon footprint [65, 86]. Secondly, evaluating an already trained model is also expensive in time and memory, since the same model architecture must run sequentially for a large number of steps (e.g. 25 - 1000 steps in [15]).
+</div>
+<div class="translation">
+DMは尤度ベースモデルのクラスに属し、そのモードカバーリング挙動により、データの知覚不可能な詳細のモデリングに過剰な容量（ひいては計算資源）を費やす傾向がある[16,73]。再重み付け変分目的[30]は初期ノイズ除去ステップをアンダーサンプリングすることでこれに対処することを目指すが、DMは依然として計算需要が大きく、そのようなモデルの訓練と評価にはRGB画像の高次元空間での反復的な関数評価（および勾配計算）が必要である。例えば、最も強力なDMの訓練はしばしば数百GPU日を要し（例：[15]では150〜1000 V100日）、入力空間のノイズ版での反復評価は推論も高コストにするため、50kサンプルの生成には単一A100 GPUで約5日かかる[15]。これは研究コミュニティと一般ユーザーにとって二つの帰結を持つ：第一に、そのようなモデルの訓練には分野のごく一部のみが利用可能な巨大な計算資源が必要であり、巨大なカーボンフットプリントを残す[65,86]。第二に、既に訓練されたモデルの評価も時間とメモリの点で高コストである。なぜなら同じモデルアーキテクチャを多数のステップ（例：[15]では25〜1000ステップ）にわたって逐次実行する必要があるからである。
+</div>
+
+<h3>潜在空間への出発</h3>
+<div class="original">
+Our approach starts with the analysis of already trained diffusion models in pixel space: Fig. 2 shows the rate-distortion trade-off of a trained model. As with any likelihood-based model, learning can be roughly divided into two stages: First is a perceptual compression stage which removes high-frequency details but still learns little semantic variation. In the second stage, the actual generative model learns the semantic and conceptual composition of the data (semantic compression). We thus aim to first find a perceptually equivalent, but computationally more suitable space, in which we will train diffusion models for high-resolution image synthesis.
+</div>
+<div class="translation">
+我々のアプローチは、ピクセル空間で既に訓練された拡散モデルの分析から始まる：図2は訓練済みモデルのレート歪みトレードオフを示す。任意の尤度ベースモデルと同様に、学習は大まかに二段階に分けられる：第一は知覚的圧縮段階であり、高周波詳細を除去するが意味的変動はほとんど学習しない。第二段階では、実際の生成モデルがデータの意味的・概念的構成を学習する（意味的圧縮）。したがって我々はまず、知覚的に等価でありながら計算的により適した空間を見つけ、そこで高解像度画像合成のための拡散モデルを訓練することを目指す。
+</div>
+
+<div class="figure-ref">図2: 知覚的圧縮と意味的圧縮の図解。デジタル画像のほとんどのビットは知覚不可能な詳細に対応する。DMは責任ある損失項を最小化することでこの意味的に無意味な情報を抑制できるが、勾配（訓練時）とニューラルネットワークバックボーン（訓練と推論）は依然として全ピクセルで評価する必要があり、余分な計算と不必要な高コストな最適化・推論を招く。我々はLDMを効果的な生成モデルとして、また知覚不可能な詳細のみを除去する分離された穏やかな圧縮段階として提案する。（原論文Fig.2参照）</div>
+
+<div class="original">
+Following common practice [11, 23, 66, 67, 96], we separate training into two distinct phases: First, we train an autoencoder which provides a lower-dimensional (and thereby efficient) representational space which is perceptually equivalent to the data space. Importantly, and in contrast to previous work [23,66], we do not need to rely on excessive spatial compression, as we train DMs in the learned latent space, which exhibits better scaling properties with respect to the spatial dimensionality. The reduced complexity also provides efficient image generation from the latent space with a single network pass. We dub the resulting model class Latent Diffusion Models (LDMs).
+</div>
+<div class="translation">
+一般的慣行[11,23,66,67,96]に従い、我々は訓練を二つの異なる段階に分ける：第一に、データ空間と知覚的に等価な低次元（ひいては効率的）表現空間を提供するオートエンコーダを訓練する。重要なことに、従来研究[23,66]とは異なり、我々は過度な空間圧縮に依存する必要がない。なぜなら学習された潜在空間でDMを訓練するからであり、これは空間次元に関してより良いスケーリング特性を示す。複雑性の削減はまた、単一のネットワークパスで潜在空間からの効率的な画像生成を提供する。結果として得られるモデルクラスを潜在拡散モデル（LDM）と呼ぶ。
+</div>
+
+<div class="original">
+A notable advantage of this approach is that we need to train the universal autoencoding stage only once and can therefore reuse it for multiple DM trainings or to explore possibly completely different tasks [81]. This enables efficient exploration of a large number of diffusion models for various image-to-image and text-to-image tasks. For the latter, we design an architecture that connects transformers to the DM's UNet backbone [71] and enables arbitrary types of token-based conditioning mechanisms, see Sec. 3.3.
+</div>
+<div class="translation">
+このアプローチの顕著な利点は、汎用オートエンコーディング段階を一度だけ訓練すればよく、したがって複数のDM訓練に再利用したり、場合によっては全く異なるタスク[81]を探索したりできることである。これにより、様々な画像から画像へ、テキストから画像へのタスクのための多数の拡散モデルの効率的な探索が可能になる。後者については、トランスフォーマーをDMのUNetバックボーン[71]に接続し、任意のタイプのトークンベース条件付け機構を可能にするアーキテクチャを設計する（3.3節参照）。
+</div>
+
+<div class="original">
+In sum, our work makes the following contributions:
+(i) In contrast to purely transformer-based approaches [23,66], our method scales more graceful to higher dimensional data and can thus (a) work on a compression level which provides more faithful and detailed reconstructions than previous work (see Fig. 1) and (b) can be efficiently applied to high-resolution synthesis of megapixel images.
+(ii) We achieve competitive performance on multiple tasks (unconditional image synthesis, inpainting, stochastic super-resolution) and datasets while significantly lowering computational costs. Compared to pixel-based diffusion approaches, we also significantly decrease inference costs.
+(iii) We show that, in contrast to previous work [93] which learns both an encoder/decoder architecture and a score-based prior simultaneously, our approach does not require a delicate weighting of reconstruction and generative abilities. This ensures extremely faithful reconstructions and requires very little regularization of the latent space.
+(iv) We find that for densely conditioned tasks such as super-resolution, inpainting and semantic synthesis, our model can be applied in a convolutional fashion and render large, consistent images of ∼10242 px.
+(v) Moreover, we design a general-purpose conditioning mechanism based on cross-attention, enabling multi-modal training. We use it to train class-conditional, text-to-image and layout-to-image models.
+(vi) Finally, we release pretrained latent diffusion and autoencoding models at https://github.com/CompVis/latent-diffusion which might be reusable for a various tasks besides training of DMs [81].
+</div>
+<div class="translation">
+要約すると、我々の研究は以下の貢献をする：
+(i) 純粋にトランスフォーマーベースのアプローチ[23,66]とは対照的に、我々の手法は高次元データにより優雅にスケールし、したがって(a)従来研究より忠実で詳細な再構成を提供する圧縮レベルで動作でき（図1参照）、(b)メガピクセル画像の高解像度合成に効率的に適用できる。
+(ii) 複数のタスク（無条件画像合成、インペインティング、確率的超解像）とデータセットで競争力のある性能を達成しつつ、計算コストを大幅に削減する。ピクセルベース拡散アプローチと比較して、推論コストも大幅に削減する。
+(iii) エンコーダ/デコーダアーキテクチャとスコアベース事前分布を同時に学習する従来研究[93]とは対照的に、我々のアプローチは再構成能力と生成能力の微妙な重み付けを必要としないことを示す。これは極めて忠実な再構成を保証し、潜在空間の正則化をほとんど必要としない。
+(iv) 超解像、インペインティング、意味的合成のような密に条件付けられたタスクでは、我々のモデルを畳み込み的に適用でき、約1024² pxの大きく一貫した画像を描画できることを見出した。
+(v) さらに、クロスアテンションに基づく汎用条件付け機構を設計し、マルチモーダル訓練を可能にする。これをクラス条件付き、テキストから画像へ、レイアウトから画像へのモデルの訓練に用いる。
+(vi) 最後に、事前学習済み潜在拡散モデルとオートエンコーディングモデルを https://github.com/CompVis/latent-diffusion で公開する。これらはDMの訓練以外の様々なタスクに再利用可能かもしれない[81]。
+</div>
+
+<h2>2. Related Work（関連研究）</h2>
+<h3>画像合成のための生成モデル</h3>
+<div class="original">
+The high dimensional nature of images presents distinct challenges to generative modeling. Generative Adversarial Networks (GAN) [27] allow for efficient sampling of high resolution images with good perceptual quality [3, 42], but are difficult to optimize [2, 28, 54] and struggle to capture the full data distribution [55]. In contrast, likelihood-based methods emphasize good density estimation which renders optimization more well-behaved. Variational autoencoders (VAE) [46] and flow-based models [18,19] enable efficient synthesis of high resolution images [9, 44, 92], but sample quality is not on par with GANs. While autoregressive models (ARM) [6, 10, 94, 95] achieve strong performance in density estimation, computationally demanding architectures [97] and a sequential sampling process limit them to low resolution images. Because pixel based representations of images contain barely perceptible, high-frequency details [16,73], maximum-likelihood training spends a disproportionate amount of capacity on modeling them, resulting in long training times. To scale to higher resolutions, several two-stage approaches [23,67,101,103] use ARMs to model a compressed latent image space instead of raw pixels.
+</div>
+<div class="translation">
+画像の高次元性は生成モデリングに独特の課題を提示する。敵対的生成ネットワーク（GAN）[27]は知覚品質の良い高解像度画像の効率的なサンプリングを可能にする[3,42]が、最適化が難しく[2,28,54]、完全なデータ分布の捕捉に苦労する[55]。対照的に、尤度ベース手法は良好な密度推定を強調し、最適化をより安定させる。変分オートエンコーダ（VAE）[46]とフローベースモデル[18,19]は高解像度画像の効率的な合成を可能にする[9,44,92]が、サンプル品質はGANと同等ではない。自己回帰モデル（ARM）[6,10,94,95]は密度推定で強い性能を達成するが、計算需要の大きいアーキテクチャ[97]と逐次サンプリング過程が低解像度画像に制限する。画像のピクセルベース表現はほとんど知覚できない高周波詳細を含むため[16,73]、最尤訓練はそれらのモデリングに不釣り合いな容量を費やし、訓練時間が長くなる。より高解像度にスケールするため、いくつかの二段階アプローチ[23,67,101,103]は生ピクセルの代わりに圧縮潜在画像空間をモデル化するためにARMを用いる。
+</div>
+
+<div class="original">
+Recently, Diffusion Probabilistic Models (DM) [82], have achieved state-of-the-art results in density estimation [45] as well as in sample quality [15]. The generative power of these models stems from a natural fit to the inductive biases of image-like data when their underlying neural backbone is implemented as a UNet [15, 30, 71, 85]. The best synthesis quality is usually achieved when a reweighted objective [30] is used for training. In this case, the DM corresponds to a lossy compressor and allow to trade image quality for compression capabilities. Evaluating and optimizing these models in pixel space, however, has the downside of low inference speed and very high training costs. While the former can be partially adressed by advanced sampling strategies [47, 75, 84] and hierarchical approaches [31, 93], training on high-resolution image data always requires to calculate expensive gradients. We adress both drawbacks with our proposed LDMs, which work on a compressed latent space of lower dimensionality. This renders training computationally cheaper and speeds up inference with almost no reduction in synthesis quality (see Fig. 1).
+</div>
+<div class="translation">
+最近、拡散確率モデル（DM）[82]は密度推定[45]およびサンプル品質[15]で最先端の結果を達成している。これらのモデルの生成力は、その基盤となるニューラルバックボーンがUNetとして実装されたときの画像様データの帰納バイアスへの自然な適合に由来する[15,30,71,85]。最良の合成品質は通常、再重み付け目的[30]が訓練に用いられるときに達成される。この場合、DMは損失のある圧縮器に対応し、画像品質と圧縮能力をトレードオフできる。しかし、ピクセル空間でこれらのモデルを評価・最適化することは、低い推論速度と非常に高い訓練コストという欠点を持つ。前者は高度なサンプリング戦略[47,75,84]と階層的アプローチ[31,93]である程度対処できるが、高解像度画像データでの訓練は常に高コストな勾配計算を必要とする。我々は低次元の圧縮潜在空間で動作する提案LDMで両方の欠点に対処する。これにより訓練が計算的に安価になり、合成品質をほとんど低下させずに推論を高速化する（図1参照）。
+</div>
+
+<h3>二段階画像合成</h3>
+<div class="original">
+To mitigate the shortcomings of individual generative approaches, a lot of research [11, 23, 67, 70, 101, 103] has gone into combining the strengths of different methods into more efficient and performant models via a two stage approach. VQ-VAEs [67, 101] use autoregressive models to learn an expressive prior over a discretized latent space. [66] extend this approach to text-to-image generation by learning a joint distributation over discretized image and text representations. More generally, [70] uses conditionally invertible networks to provide a generic transfer between latent spaces of diverse domains. Different from VQ-VAEs, VQGANs [23, 103] employ a first stage with an adversarial and perceptual objective to scale autoregressive transformers to larger images. However, the high compression rates required for feasible ARM training, which introduces billions of trainable parameters [23,66], limit the overall performance of such approaches and less compression comes at the price of high computational cost [23,66]. Our work prevents such trade-offs, as our proposed LDMs scale more gently to higher dimensional latent spaces due to their convolutional backbone. Thus, we are free to choose the level of compression which optimally mediates between learning a powerful first stage, without leaving too much perceptual compression up to the generative diffusion model while guaranteeing high-fidelity reconstructions (see Fig. 1).
+</div>
+<div class="translation">
+個々の生成アプローチの欠点を緩和するため、多くの研究[11,23,67,70,101,103]が二段階アプローチにより異なる手法の強みをより効率的で高性能なモデルに組み合わせてきた。VQ-VAE[67,101]は自己回帰モデルを用いて離散化潜在空間上の表現力豊かな事前分布を学習する。[66]はこのアプローチをテキストから画像への生成に拡張し、離散化画像表現とテキスト表現上の同時分布を学習する。より一般的に、[70]は条件付き可逆ネットワークを用いて多様なドメインの潜在空間間の汎用転送を提供する。VQ-VAEとは異なり、VQGAN[23,103]は敵対的および知覚的目的を持つ第一段階を採用し、自己回帰トランスフォーマーをより大きな画像にスケールする。しかし、実行可能なARM訓練に必要な高い圧縮率は数十億の訓練可能パラメータを導入し[23,66]、そのようなアプローチの全体的性能を制限し、より少ない圧縮は高い計算コストを犠牲にする[23,66]。我々の研究はそのようなトレードオフを防ぐ。提案LDMは畳み込みバックボーンのため高次元潜在空間により穏やかにスケールするからである。したがって、強力な第一段階を学習しつつ、生成拡散モデルにあまり多くの知覚的圧縮を残さず、高忠実度再構成を保証する最適な圧縮レベルを自由に選択できる（図1参照）。
+</div>
+
+<div class="original">
+While approaches to jointly [93] or separately [80] learn an encoding/decoding model together with a score-based prior exist, the former still require a difficult weighting between reconstruction and generative capabilities [11] and are outperformed by our approach (Sec. 4), and the latter focus on highly structured images such as human faces.
+</div>
+<div class="translation">
+エンコーディング/デコーディングモデルをスコアベース事前分布と共に共同[93]または別個[80]に学習するアプローチが存在するが、前者は依然として再構成能力と生成能力の間の困難な重み付けを必要とし[11]、我々のアプローチに劣る（4節）。後者は人間の顔のような高度に構造化された画像に焦点を当てている。
+</div>
+
+<h2>3. Method（手法）</h2>
+<div class="original">
+To lower the computational demands of training diffusion models towards high-resolution image synthesis, we observe that although diffusion models allow to ignore perceptually irrelevant details by undersampling the corresponding loss terms [30], they still require costly function evaluations in pixel space, which causes huge demands in computation time and energy resources.
+</div>
+<div class="translation">
+高解像度画像合成に向けた拡散モデルの訓練の計算需要を下げるため、我々は次のことを観察する：拡散モデルは対応する損失項をアンダーサンプリングすることで知覚的に無関係な詳細を無視できる[30]が、依然としてピクセル空間で高コストな関数評価を必要とし、計算時間とエネルギー資源に巨大な需要を引き起こす。
+</div>
+
+<div class="original">
+We propose to circumvent this drawback by introducing an explicit separation of the compressive from the generative learning phase (see Fig. 2). To achieve this, we utilize an autoencoding model which learns a space that is perceptually equivalent to the image space, but offers significantly reduced computational complexity.
+</div>
+<div class="translation">
+我々は圧縮学習段階と生成学習段階の明示的な分離を導入することでこの欠点を回避することを提案する（図2参照）。これを達成するため、画像空間と知覚的に等価でありながら計算複雑性を大幅に削減した空間を学習するオートエンコーディングモデルを利用する。
+</div>
+
+<div class="original">
+Such an approach offers several advantages: (i) By leaving the high-dimensional image space, we obtain DMs which are computationally much more efficient because sampling is performed on a low-dimensional space. (ii) We exploit the inductive bias of DMs inherited from their UNet architecture [71], which makes them particularly effective for data with spatial structure and therefore alleviates the need for aggressive, quality-reducing compression levels as required by previous approaches [23, 66]. (iii) Finally, we obtain general-purpose compression models whose latent space can be used to train multiple generative models and which can also be utilized for other downstream applications such as single-image CLIP-guided synthesis [25].
+</div>
+<div class="translation">
+このようなアプローチはいくつかの利点を提供する：(i) 高次元画像空間を離れることで、低次元空間でサンプリングが行われるため計算的にずっと効率的なDMを得る。(ii) DMのUNetアーキテクチャ[71]から継承される帰納バイアスを活用し、空間構造を持つデータに特に効果的であり、したがって従来アプローチ[23,66]で必要とされた積極的で品質を低下させる圧縮レベルの必要性を緩和する。(iii) 最後に、潜在空間が複数の生成モデルの訓練に使用でき、単一画像CLIPガイド合成[25]のような他の下流アプリケーションにも利用できる汎用圧縮モデルを得る。
+</div>
+
+<h3>3.1. 知覚的画像圧縮</h3>
+<div class="original">
+Our perceptual compression model is based on previous work [23] and consists of an autoencoder trained by combination of a perceptual loss [106] and a patch-based [33] adversarial objective [20,23,103]. This ensures that the reconstructions are confined to the image manifold by enforcing local realism and avoids bluriness introduced by relying solely on pixel-space losses such as L2 or L1 objectives.
+</div>
+<div class="translation">
+我々の知覚的圧縮モデルは従来研究[23]に基づき、知覚損失[106]とパッチベース[33]の敵対的目的[20,23,103]の組み合わせで訓練されたオートエンコーダから成る。これは局所的なリアリズムを強制することで再構成が画像多様体に限定されることを保証し、L2やL1目的のようなピクセル空間損失のみに依存することで導入されるぼやけを回避する。
+</div>
+
+<div class="original">
+More precisely, given an image x ∈RH×W ×3 in RGB space, the encoder E encodes x into a latent representation z = E(x), and the decoder D reconstructs the image from the latent, giving ˜x = D(z) = D(E(x)), where z ∈Rh×w×c. Importantly, the encoder downsamples the image by a factor f = H/h = W/w, and we investigate different downsampling factors f = 2m, with m ∈N.
+</div>
+<div class="translation">
+より正確には、RGB空間の画像 $x \in \mathbb{R}^{H \times W \times 3}$ が与えられると、エンコーダ $E$ は $x$ を潜在表現 $z = E(x)$ にエンコードし、デコーダ $D$ は潜在表現から画像を再構成し、$\tilde{x} = D(z) = D(E(x))$ を与える。ここで $z \in \mathbb{R}^{h \times w \times c}$ である。重要なことに、エンコーダは画像を係数 $f = H/h = W/w$ でダウンサンプリングし、我々は異なるダウンサンプリング係数 $f = 2^m$（$m \in \mathbb{N}$）を調査する。
+</div>
+
+<div class="original">
+In order to avoid arbitrarily high-variance latent spaces, we experiment with two different kinds of regularizations. The first variant, KL-reg., imposes a slight KL-penalty towards a standard normal on the learned latent, similar to a VAE [46, 69], whereas VQ-reg. uses a vector quantization layer [96] within the decoder. This model can be interpreted as a VQGAN [23] but with the quantization layer absorbed by the decoder.
+</div>
+<div class="translation">
+任意に高分散な潜在空間を避けるため、我々は二種類の正則化を実験する。第一の変種KL-reg.は、VAE[46,69]と同様に、学習された潜在表現に標準正規分布へのわずかなKLペナルティを課す。一方、VQ-reg.はデコーダ内にベクトル量子化層[96]を使用する。このモデルはVQGAN[23]として解釈できるが、量子化層はデコーダに吸収されている。
+</div>
+
+<div class="original">
+Because our subsequent DM is designed to work with the two-dimensional structure of our learned latent space z = E(x), we can use relatively mild compression rates and achieve very good reconstructions. This is in contrast to previous works [23, 66], which relied on an arbitrary 1D ordering of the learned space z to model its distribution autoregressively and thereby ignored much of the inherent structure of z. Hence, our compression model preserves details of x better (see Tab. 8). The full objective and training details can be found in the supplement.
+</div>
+<div class="translation">
+後続のDMが学習された潜在空間 $z = E(x)$ の二次元構造で動作するよう設計されているため、我々は比較的穏やかな圧縮率を使用でき、非常に良好な再構成を達成できる。これは、学習空間 $z$ の任意の1D順序に依存してその分布を自己回帰的にモデル化し、それによって $z$ の固有構造の多くを無視した従来研究[23,66]とは対照的である。したがって、我々の圧縮モデルは $x$ の詳細をより良く保持する（表8参照）。完全な目的と訓練詳細は補足にある。
+</div>
+
+<h3>3.2. 潜在拡散モデル</h3>
+<div class="original">
+Diffusion Models [82] are probabilistic models designed to learn a data distribution p(x) by gradually denoising a normally distributed variable, which corresponds to learning the reverse process of a fixed Markov Chain of length T. For image synthesis, the most successful models [15,30,72] rely on a reweighted variant of the variational lower bound on p(x), which mirrors denoising score-matching [85]. These models can be interpreted as an equally weighted sequence of denoising autoencoders ϵθ(xt, t); t = 1 . . . T, which are trained to predict a denoised variant of their input xt, where xt is a noisy version of the input x. The corresponding objective can be simplified to (Sec. B)
+</div>
+<div class="translation">
+拡散モデル[82]は、正規分布変数を徐々にノイズ除去することでデータ分布 $p(x)$ を学習するよう設計された確率モデルであり、長さ $T$ の固定マルコフ連鎖の逆過程を学習することに対応する。画像合成では、最も成功したモデル[15,30,72]は $p(x)$ の変分下限の再重み付け変種に依存し、これはノイズ除去スコアマッチング[85]を反映する。これらのモデルは、等しく重み付けられたノイズ除去オートエンコーダの系列 $\epsilon_\theta(x_t, t); t = 1 \ldots T$ として解釈でき、入力 $x_t$（入力 $x$ のノイズ版）のノイズ除去変種を予測するよう訓練される。対応する目的は次に簡略化できる（付録B）：
+</div>
+
+<div class="equation">
+$$L_{DM} = \mathbb{E}_{x,\epsilon \sim \mathcal{N}(0,1),t} \left[ \|\epsilon - \epsilon_\theta(x_t, t)\|_2^2 \right], \quad (1)$$
+</div>
+<div class="translation">
+ここで $t$ は $\{1, \ldots, T\}$ から一様にサンプリングされる。
+</div>
+
+<div class="original">
+Generative Modeling of Latent Representations With our trained perceptual compression models consisting of E and D, we now have access to an efficient, low-dimensional latent space in which high-frequency, imperceptible details are abstracted away. Compared to the high-dimensional pixel space, this space is more suitable for likelihood-based generative models, as they can now (i) focus on the important, semantic bits of the data and (ii) train in a lower dimensional, computationally much more efficient space. Unlike previous work that relied on autoregressive, attention-based transformer models in a highly compressed, discrete latent space [23,66,103], we can take advantage of image-specific inductive biases that our model offers. This includes the ability to build the underlying UNet primarily from 2D convolutional layers, and further focusing the objective on the perceptually most relevant bits using the reweighted bound, which now reads
+</div>
+<div class="translation">
+潜在表現の生成モデリング：$E$ と $D$ から成る訓練済み知覚圧縮モデルにより、高周波の知覚不可能な詳細が抽象化された効率的な低次元潜在空間にアクセスできる。高次元ピクセル空間と比較して、この空間は尤度ベース生成モデルにより適している。なぜなら、(i) データの重要な意味的ビットに集中でき、(ii) より低次元で計算的にはるかに効率的な空間で訓練できるからである。高度に圧縮された離散潜在空間で自己回帰的な注意ベーストランスフォーマーモデルに依存した従来研究[23,66,103]とは異なり、我々はモデルが提供する画像固有の帰納バイアスを活用できる。これには、基盤UNetを主に2D畳み込み層から構築する能力、および再重み付け下限を用いて目的を知覚的に最も関連するビットにさらに集中させることが含まれ、これは次のように表される：
+</div>
+
+<div class="equation">
+$$L_{LDM} := \mathbb{E}_{\mathcal{E}(x),\epsilon \sim \mathcal{N}(0,1),t} \left[ \|\epsilon - \epsilon_\theta(z_t, t)\|_2^2 \right]. \quad (2)$$
+</div>
+
+<div class="original">
+The neural backbone ϵθ(◦, t) of our model is realized as a time-conditional UNet [71]. Since the forward process is fixed, zt can be efficiently obtained from E during training, and samples from p(z) can be decoded to image space with a single pass through D.
+</div>
+<div class="translation">
+我々のモデルのニューラルバックボーン $\epsilon_\theta(\circ, t)$ は時間条件付きUNet[71]として実現される。順過程は固定されているため、訓練中に $z_t$ は $E$ から効率的に得られ、$p(z)$ からのサンプルは $D$ を一度通過するだけで画像空間にデコードできる。
+</div>
+
+<div class="figure-ref">図3: LDMの条件付けは連結またはより一般的なクロスアテンション機構による。3.3節参照。（原論文Fig.3参照）</div>
+
+<h3>3.3. 条件付け機構</h3>
+<div class="original">
+Similar to other types of generative models [56, 83], diffusion models are in principle capable of modeling conditional distributions of the form p(z|y). This can be implemented with a conditional denoising autoencoder ϵθ(zt, t, y) and paves the way to controlling the synthesis process through inputs y such as text [68], semantic maps [33,61] or other image-to-image translation tasks [34].
+</div>
+<div class="translation">
+他のタイプの生成モデル[56,83]と同様に、拡散モデルは原理的に $p(z|y)$ の形式の条件付き分布をモデル化できる。これは条件付きノイズ除去オートエンコーダ $\epsilon_\theta(z_t, t, y)$ で実装でき、テキスト[68]、意味マップ[33,61]または他の画像から画像への変換タスク[34]のような入力 $y$ を通じて合成過程を制御する道を開く。
+</div>
+
+<div class="original">
+In the context of image synthesis, however, combining the generative power of DMs with other types of conditionings beyond class-labels [15] or blurred variants of the input image [72] is so far an under-explored area of research. We turn DMs into more flexible conditional image generators by augmenting their underlying UNet backbone with the cross-attention mechanism [97], which is effective for learning attention-based models of various input modalities [35,36]. To pre-process y from various modalities (such as language prompts) we introduce a domain specific encoder τθ that projects y to an intermediate representation τθ(y) ∈RM×dτ , which is then mapped to the intermediate layers of the UNet via a cross-attention layer implementing
+</div>
+<div class="translation">
+しかし画像合成の文脈では、DMの生成力をクラスラベル[15]や入力画像のぼかし版[72]を超えた他のタイプの条件付けと組み合わせることは、これまで十分に探索されていない研究領域である。我々は、様々な入力モダリティの注意ベースモデルの学習に効果的なクロスアテンション機構[97]で基盤UNetバックボーンを拡張することで、DMをより柔軟な条件付き画像生成器に変える[35,36]。様々なモダリティ（言語プロンプトなど）から $y$ を前処理するため、$y$ を中間表現 $\tau_\theta(y) \in \mathbb{R}^{M \times d_\tau}$ に射影するドメイン固有エンコーダ $\tau_\theta$ を導入し、それは次を実装するクロスアテンション層を介してUNetの中間層にマップされる：
+</div>
+
+<div class="equation">
+$$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d}}\right) \cdot V,$$
+</div>
+<div class="translation">
+ここで
+</div>
+<div class="equation">
+$$Q = W_Q^{(i)} \cdot \phi_i(z_t), \quad K = W_K^{(i)} \cdot \tau_\theta(y), \quad V = W_V^{(i)} \cdot \tau_\theta(y).$$
+</div>
+<div class="translation">
+ここで $\phi_i(z_t) \in \mathbb{R}^{N \times d_\epsilon^i}$ は $\epsilon_\theta$ を実装するUNetの中間表現（フラット化）を示し、$W_V^{(i)} \in \mathbb{R}^{d \times d_\epsilon^i}$、$W_Q^{(i)} \in \mathbb{R}^{d \times d_\tau}$、$W_K^{(i)} \in \mathbb{R}^{d \times d_\tau}$ は学習可能な射影行列である[36,97]。視覚的描写は図3参照。
+</div>
+
+<div class="original">
+Based on image-conditioning pairs, we then learn the conditional LDM via
+</div>
+<div class="translation">
+画像条件付けペアに基づき、次により条件付きLDMを学習する：
+</div>
+
+<div class="equation">
+$$L_{LDM} := \mathbb{E}_{\mathcal{E}(x),y,\epsilon \sim \mathcal{N}(0,1),t} \left[ \|\epsilon - \epsilon_\theta(z_t, t, \tau_\theta(y))\|_2^2 \right], \quad (3)$$
+</div>
+
+<div class="original">
+where both τθ and ϵθ are jointly optimized via Eq. 3. This conditioning mechanism is flexible as τθ can be parameterized with domain-specific experts, e.g. (unmasked) transformers [97] when y are text prompts (see Sec. 4.3.1)
+</div>
+<div class="translation">
+ここで $\tau_\theta$ と $\epsilon_\theta$ は式3により共同で最適化される。この条件付け機構は柔軟であり、$y$ がテキストプロンプトの場合、（マスクされていない）トランスフォーマー[97]のようなドメイン固有エキスパートで $\tau_\theta$ をパラメータ化できる（4.3.1節参照）。
+</div>
+
+<h2>4. Experiments（実験）</h2>
+<div class="original">
+LDMs provide means to flexible and computationally tractable diffusion based image synthesis of various image modalities, which we empirically show in the following. Firstly, however, we analyze the gains of our models compared to pixel-based diffusion models in both training and inference. Interestingly, we find that LDMs trained in VQ-regularized latent spaces sometimes achieve better sample quality, even though the reconstruction capabilities of VQ-regularized first stage models slightly fall behind those of their continuous counterparts, cf. Tab. 8. A visual comparison between the effects of first stage regularization schemes on LDM training and their generalization abilities to resolutions > 2562 can be found in Appendix D.1. In E.2 we list details on architecture, implementation, training and evaluation for all results presented in this section.
+</div>
+<div class="translation">
+LDMは様々な画像モダリティの柔軟で計算的に扱いやすい拡散ベース画像合成の手段を提供し、以下で実証的に示す。しかしまず、訓練と推論の両方でピクセルベース拡散モデルと比較した我々のモデルの利得を分析する。興味深いことに、VQ正則化潜在空間で訓練されたLDMは時により良いサンプル品質を達成することを見出した。VQ正則化第一段階モデルの再構成能力は連続対応物よりわずかに劣るにもかかわらずである（表8参照）。第一段階正則化スキームがLDM訓練と256²を超える解像度への汎化能力に与える影響の視覚的比較は付録D.1にある。E.2では本節で提示する全結果のアーキテクチャ、実装、訓練、評価の詳細を列挙する。
+</div>
+
+<h3>4.1. 知覚的圧縮トレードオフについて</h3>
+<div class="original">
+This section analyzes the behavior of our LDMs with different downsampling factors f ∈{1, 2, 4, 8, 16, 32} (abbreviated as LDM-f, where LDM-1 corresponds to pixel-based DMs). To obtain a comparable test-field, we fix the computational resources to a single NVIDIA A100 for all experiments in this section and train all models for the same number of steps and with the same number of parameters. Tab. 8 shows hyperparameters and reconstruction performance of the first stage models used for the LDMs compared in this section. Fig. 6 shows sample quality as a function of training progress for 2M steps of class-conditional models on the ImageNet [12] dataset. We see that, i) small downsampling factors for LDM-{1,2} result in slow training progress, whereas ii) overly large values of f cause stagnating fidelity after comparably few training steps. Revisiting the analysis above (Fig. 1 and 2) we attribute this to i) leaving most of perceptual compression to the diffusion model and ii) too strong first stage compression resulting in information loss and thus limiting the achievable quality. LDM-{4-16} strike a good balance between efficiency and perceptually faithful results, which manifests in a significant FID [29] gap of 38 between pixel-based diffusion (LDM-1) and LDM-8 after 2M training steps.
+</div>
+<div class="translation">
+本節では異なるダウンサンプリング係数 $f \in \{1, 2, 4, 8, 16, 32\}$ を持つ我々のLDMの挙動を分析する（LDM-$f$ と略記、LDM-1はピクセルベースDMに対応）。比較可能なテストフィールドを得るため、本節の全実験で計算資源を単一NVIDIA A100に固定し、全モデルを同じステップ数と同じパラメータ数で訓練する。表8は本節で比較するLDMに用いた第一段階モデルのハイパーパラメータと再構成性能を示す。図6はImageNet[12]データセット上のクラス条件付きモデルの2Mステップ訓練進行に伴うサンプル品質を示す。我々は次を見る：i) LDM-{1,2}の小さいダウンサンプリング係数は訓練進行が遅い、一方 ii) 過度に大きい $f$ 値は比較的少ない訓練ステップ後に忠実度が停滞する。上記の分析（図1と2）を再訪すると、これを i) 知覚的圧縮の大部分を拡散モデルに残すこと、ii) 強すぎる第一段階圧縮が情報損失を招き達成可能品質を制限することに帰する。LDM-{4-16}は効率と知覚的に忠実な結果の間で良いバランスを取り、これは2M訓練ステップ後のピクセルベース拡散（LDM-1）とLDM-8の間の38という顕著なFID[29]ギャップに現れる。
+</div>
+
+<div class="figure-ref">図6: ImageNetデータセット上の2M訓練ステップにわたる異なるダウンサンプリング係数fを持つクラス条件付きLDMの訓練を分析。全モデルは同じ計算予算で単一NVIDIA A100上で訓練。100 DDIMステップ[84]とκ=0で得られた結果。（原論文Fig.6参照）</div>
+
+<div class="original">
+In Fig. 7, we compare models trained on CelebA-HQ [39] and ImageNet in terms sampling speed for different numbers of denoising steps with the DDIM sampler [84] and plot it against FID-scores [29]. LDM-{4-8} outperform models with unsuitable ratios of perceptual and conceptual compression. Especially compared to pixel-based LDM-1, they achieve much lower FID scores while simultaneously significantly increasing sample throughput. Complex datasets such as ImageNet require reduced compression rates to avoid reducing quality. In summary, LDM-4 and -8 offer the best conditions for achieving high-quality synthesis results.
+</div>
+<div class="translation">
+図7では、CelebA-HQ[39]とImageNetで訓練されたモデルを、DDIMサンプラー[84]での異なるノイズ除去ステップ数に対するサンプリング速度の点で比較し、FIDスコア[29]に対してプロットする。LDM-{4-8}は知覚的圧縮と概念的圧縮の不適切な比率を持つモデルを上回る。特にピクセルベースLDM-1と比較して、はるかに低いFIDスコアを達成しつつ、同時にサンプルスループットを大幅に増加させる。ImageNetのような複雑なデータセットは品質低下を避けるためにより低い圧縮率を必要とする。要約すると、LDM-4と-8が高品質合成結果を達成するための最良の条件を提供する。
+</div>
+
+<div class="figure-ref">図7: CelebA-HQ（左）とImageNet（右）データセットで異なる圧縮のLDMを比較。異なるマーカーはDDIMを用いた{10, 20, 50, 100, 200}サンプリングステップを示し、各線に沿って右から左へ。破線は200ステップのFIDスコアを示し、LDM-{4-8}の強い性能を表す。FIDスコアは5000サンプルで評価。全モデルはA100で500k（CelebA）/ 2M（ImageNet）ステップ訓練。（原論文Fig.7参照）</div>
+
+<h3>4.2. 潜在拡散による画像生成</h3>
+<div class="original">
+We train unconditional models of 2562 images on CelebA-HQ [39], FFHQ [41], LSUN-Churches and -Bedrooms [102] and evaluate the i) sample quality and ii) their coverage of the data manifold using ii) FID [29] and ii) Precision-and-Recall [50]. Tab. 1 summarizes our results. On CelebA-HQ, we report a new state-of-the-art FID of 5.11, outperforming previous likelihood-based models as well as GANs. We also outperform LSGM [93] where a latent diffusion model is trained jointly together with the first stage. In contrast, we train diffusion models in a fixed space and avoid the difficulty of weighing reconstruction quality against learning the prior over the latent space, see Fig. 1-2.
+</div>
+<div class="translation">
+我々はCelebA-HQ[39]、FFHQ[41]、LSUN-Churchesおよび-Bedrooms[102]で256²画像の無条件モデルを訓練し、i) サンプル品質と ii) FID[29]および ii) Precision-and-Recall[50]を用いたデータ多様体のカバレッジを評価する。表1は我々の結果を要約する。CelebA-HQでは、5.11という新たな最先端FIDを報告し、従来の尤度ベースモデルおよびGANを上回る。また、潜在拡散モデルを第一段階と共同で訓練するLSGM[93]も上回る。対照的に、我々は固定空間で拡散モデルを訓練し、再構成品質と潜在空間上の事前分布学習の重み付けの困難を回避する（図1-2参照）。
+</div>
+
+<div class="figure-ref">図4: CelebAHQ[39]、FFHQ[41]、LSUN-Churches[102]、LSUN-Bedrooms[102]およびクラス条件付きImageNet[12]で訓練されたLDMからのサンプル。各解像度256×256。（原論文Fig.4参照）</div>
+
+<table>
+<caption>表1: 無条件画像合成の評価指標。</caption>
+<tr><th>データセット</th><th>手法</th><th>FID↓</th><th>Prec.↑</th><th>Recall↑</th></tr>
+<tr><td rowspan="7">CelebA-HQ 256×256</td><td>DC-VAE [63]</td><td>15.8</td><td>-</td><td>-</td></tr>
+<tr><td>VQGAN+T. [23] (k=400)</td><td>10.2</td><td>-</td><td>-</td></tr>
+<tr><td>PGGAN [39]</td><td>8.0</td><td>-</td><td>-</td></tr>
+<tr><td>LSGM [93]</td><td>7.22</td><td>-</td><td>-</td></tr>
+<tr><td>UDM [43]</td><td>7.16</td><td>-</td><td>-</td></tr>
+<tr><td>LDM-4 (ours, 500-s†)</td><td>5.11</td><td>0.72</td><td>0.49</td></tr>
+<tr><td>LDM-4 (ours, 200-s)</td><td>4.98</td><td>0.73</td><td>0.50</td></tr>
+<tr><td rowspan="7">FFHQ 256×256</td><td>ImageBART [21]</td><td>9.57</td><td>-</td><td>-</td></tr>
+<tr><td>U-Net GAN (+aug) [77]</td><td>10.9 (7.6)</td><td>-</td><td>-</td></tr>
+<tr><td>UDM [43]</td><td>5.54</td><td>-</td><td>-</td></tr>
+<tr><td>StyleGAN [41]</td><td>4.16</td><td>0.71</td><td>0.46</td></tr>
+<tr><td>ProjectedGAN [76]</td><td>3.08</td><td>0.65</td><td>0.46</td></tr>
+<tr><td>LDM-4 (ours, 200-s)</td><td>4.98</td><td>0.73</td><td>0.50</td></tr>
+<tr><td rowspan="6">LSUN-Churches 256×256</td><td>DDPM [30]</td><td>7.89</td><td>-</td><td>-</td></tr>
+<tr><td>ImageBART [21]</td><td>7.32</td><td>-</td><td>-</td></tr>
+<tr><td>PGGAN [39]</td><td>6.42</td><td>-</td><td>-</td></tr>
+<tr><td>StyleGAN [41]</td><td>4.21</td><td>-</td><td>-</td></tr>
+<tr><td>StyleGAN2 [42]</td><td>3.86</td><td>-</td><td>-</td></tr>
+<tr><td>ProjectedGAN [76]</td><td>1.59</td><td>0.61</td><td>0.44</td></tr>
+<tr><td>LDM-8* (ours, 200-s)</td><td>4.02</td><td>0.64</td><td>0.52</td></tr>
+<tr><td rowspan="6">LSUN-Bedrooms 256×256</td><td>ImageBART [21]</td><td>5.51</td><td>-</td><td>-</td></tr>
+<tr><td>DDPM [30]</td><td>4.9</td><td>-</td><td>-</td></tr>
+<tr><td>UDM [43]</td><td>4.57</td><td>-</td><td>-</td></tr>
+<tr><td>StyleGAN [41]</td><td>2.35</td><td>0.59</td><td>0.48</td></tr>
+<tr><td>ADM [15]</td><td>1.90</td><td>0.66</td><td>0.51</td></tr>
+<tr><td>ProjectedGAN [76]</td><td>1.52</td><td>0.61</td><td>0.34</td></tr>
+<tr><td>LDM-4 (ours, 200-s)</td><td>2.95</td><td>0.66</td><td>0.48</td></tr>
+</table>
+<p class="note">†: N-sはDDIM[84]サンプラーによるNサンプリングステップ。*: KL正則化潜在空間で訓練。</p>
+
+<div class="original">
+We outperform prior diffusion based approaches on all but the LSUN-Bedrooms dataset, where our score is close to ADM [15], despite utilizing half its parameters and requiring 4-times less train resources (see Appendix E.3.5). Moreover, LDMs consistently improve upon GAN-based methods in Precision and Recall, thus confirming the advantages of their mode-covering likelihood-based training objective over adversarial approaches. In Fig. 4 we also show qualitative results on each dataset.
+</div>
+<div class="translation">
+我々はLSUN-Bedroomsデータセットを除くすべてで従来の拡散ベースアプローチを上回る。そこではADM[15]に近いスコアであるが、そのパラメータの半分を利用し、4倍少ない訓練資源を必要とする（付録E.3.5参照）。さらに、LDMはPrecisionとRecallでGANベース手法を一貫して上回り、敵対的アプローチに対するモードカバーリング尤度ベース訓練目的の利点を確認する。図4では各データセットの定性的結果も示す。
+</div>
+
+<h3>4.3. 条件付き潜在拡散</h3>
+<h4>4.3.1. LDMのためのトランスフォーマーエンコーダ</h4>
+<div class="original">
+By introducing cross-attention based conditioning into LDMs we open them up for various conditioning modalities previously unexplored for diffusion models. For text-to-image image modeling, we train a 1.45B parameter KL-regularized LDM conditioned on language prompts on LAION-400M [78]. We employ the BERT-tokenizer [14] and implement τθ as a transformer [97] to infer a latent code which is mapped into the UNet via (multi-head) cross-attention (Sec. 3.3). This combination of domain specific experts for learning a language representation and visual synthesis results in a powerful model, which generalizes well to complex, user-defined text prompts, cf. Fig. 8 and 5.
+</div>
+<div class="translation">
+クロスアテンションベースの条件付けをLDMに導入することで、拡散モデルではこれまで探索されていなかった様々な条件付けモダリティに門戸を開く。テキストから画像へのモデリングでは、LAION-400M[78]上で言語プロンプトに条件付けられた1.45BパラメータのKL正則化LDMを訓練する。BERTトークナイザー[14]を採用し、$\tau_\theta$ をトランスフォーマー[97]として実装して潜在コードを推論し、（マルチヘッド）クロスアテンションを介してUNetにマップする（3.3節）。言語表現を学習するドメイン固有エキスパートと視覚合成のこの組み合わせは強力なモデルを生み出し、複雑なユーザー定義テキストプロンプトにうまく汎化する（図8と5参照）。
+</div>
+
+<div class="figure-ref">図5: LAIONデータベースで訓練されたテキストから画像への合成モデルLDM-8(KL)によるユーザー定義テキストプロンプトのサンプル。200 DDIMステップ、η=1.0で生成。無条件ガイダンス[32]をs=10.0で使用。（原論文Fig.5参照）</div>
+
+<div class="original">
+For quantitative analysis, we follow prior work and evaluate text-to-image generation on the MS-COCO [51] validation set, where our model improves upon powerful AR [17, 66] and GAN-based [109] methods, cf. Tab. 2. We note that applying classifier-free diffusion guidance [32] greatly boosts sample quality, such that the guided LDM-KL-8-G is on par with the recent state-of-the-art AR [26] and diffusion models [59] for text-to-image synthesis, while substantially reducing parameter count. To further analyze the flexibility of the cross-attention based conditioning mechanism we also train models to synthesize images based on semantic layouts on OpenImages [49], and finetune on COCO [4], see Fig. 8. See Sec. D.3 for the quantitative evaluation and implementation details.
+</div>
+<div class="translation">
+定量的分析では、従来研究に従いMS-COCO[51]検証セットでテキストから画像への生成を評価し、我々のモデルは強力なAR[17,66]およびGANベース[109]手法を改善する（表2参照）。分類器なし拡散ガイダンス[32]を適用するとサンプル品質が大幅に向上し、ガイド付きLDM-KL-8-Gはテキストから画像への合成の最近の最先端AR[26]および拡散モデル[59]と同等でありながら、パラメータ数を大幅に削減することを注記する。クロスアテンションベース条件付け機構の柔軟性をさらに分析するため、OpenImages[49]上の意味レイアウトに基づく画像合成モデルも訓練し、COCO[4]でファインチューニングする（図8参照）。定量的評価と実装詳細はD.3節参照。
+</div>
+
+<table>
+<caption>表2: 256×256サイズのMS-COCO[51]データセットでのテキスト条件付き画像合成の評価。</caption>
+<tr><th>手法</th><th>FID↓</th><th>IS↑</th><th>パラメータ数</th><th>備考</th></tr>
+<tr><td>CogView† [17]</td><td>27.10</td><td>18.20</td><td>4B</td><td>self-ranking, rejection rate 0.017</td></tr>
+<tr><td>LAFITE† [109]</td><td>26.94</td><td>26.02</td><td>75M</td><td></td></tr>
+<tr><td>GLIDE* [59]</td><td>12.24</td><td>-</td><td>6B</td><td>277 DDIM steps, c.f.g. s=3</td></tr>
+<tr><td>Make-A-Scene* [26]</td><td>11.84</td><td>-</td><td>4B</td><td>c.f.g for AR models s=5</td></tr>
+<tr><td>LDM-KL-8</td><td>23.31</td><td>20.03±0.33</td><td>1.45B</td><td>250 DDIM steps</td></tr>
+<tr><td>LDM-KL-8-G*</td><td>12.63</td><td>30.29±0.42</td><td>1.45B</td><td>250 DDIM steps, c.f.g. s=1.5</td></tr>
+</table>
+<p class="note">250 DDIMステップで我々のモデルは大幅に少ないパラメータで最新の拡散[59]および自己回帰[26]手法と同等。</p>
+
+<div class="original">
+Lastly, following prior work [3, 15, 21, 23], we evaluate our best-performing class-conditional ImageNet models with f ∈{4, 8} from Sec. 4.1 in Tab. 3, Fig. 4 and Sec. D.4. Here we outperform the state of the art diffusion model ADM [15] while significantly reducing computational requirements and parameter count, cf. Tab 18.
+</div>
+<div class="translation">
+最後に、従来研究[3,15,21,23]に従い、4.1節の $f \in \{4,8\}$ を持つ最高性能のクラス条件付きImageNetモデルを表3、図4、D.4節で評価する。ここで我々は最先端拡散モデルADM[15]を上回りつつ、計算要件とパラメータ数を大幅に削減する（表18参照）。
+</div>
+
+<table>
+<caption>表3: クラス条件付きImageNet LDMと最近の最先端手法の比較。</caption>
+<tr><th>手法</th><th>FID↓</th><th>IS↑</th><th>Precision↑</th><th>Recall↑</th><th>パラメータ数</th><th>備考</th></tr>
+<tr><td>BigGan-deep [3]</td><td>6.95</td><td>203.6±2.6</td><td>0.87</td><td>0.28</td><td>340M</td><td></td></tr>
+<tr><td>ADM [15]</td><td>10.94</td><td>100.98</td><td>0.69</td><td>0.63</td><td>554M</td><td>250 DDIM steps</td></tr>
+<tr><td>ADM-G [15]</td><td>4.59</td><td>186.7</td><td>0.82</td><td>0.52</td><td>608M</td><td>250 DDIM steps</td></tr>
+<tr><td>LDM-4 (ours)</td><td>10.56</td><td>103.49±1.24</td><td>0.71</td><td>0.62</td><td>400M</td><td>250 DDIM steps</td></tr>
+<tr><td>LDM-4-G (ours)</td><td>3.60</td><td>247.67±5.59</td><td>0.87</td><td>0.48</td><td>400M</td><td>250 steps, c.f.g s=1.5</td></tr>
+</table>
+
+<h4>4.3.2. 256²を超える畳み込みサンプリング</h4>
+<div class="original">
+By concatenating spatially aligned conditioning information to the input of ϵθ, LDMs can serve as efficient general-purpose image-to-image translation models. We use this to train models for semantic synthesis, super-resolution (Sec. 4.4) and inpainting (Sec. 4.5). For semantic synthesis, we use images of landscapes paired with semantic maps [23, 61] and concatenate downsampled versions of the semantic maps with the latent image representation of a f = 4 model (VQ-reg., see Tab. 8). We train on an input resolution of 2562 (crops from 3842) but find that our model generalizes to larger resolutions and can generate images up to the megapixel regime when evaluated in a convolutional manner (see Fig. 9).
+</div>
+<div class="translation">
+空間的に整列した条件付け情報を $\epsilon_\theta$ の入力に連結することで、LDMは効率的な汎用画像から画像への変換モデルとして機能できる。これを意味合成、超解像（4.4節）、インペインティング（4.5節）のモデル訓練に用いる。意味合成では、意味マップ[23,61]とペアになった風景画像を使用し、意味マップのダウンサンプル版を $f=4$ モデル（VQ-reg.、表8参照）の潜在画像表現と連結する。入力解像度256²（384²からのクロップ）で訓練するが、モデルはより大きな解像度に汎化し、畳み込み的に評価するとメガピクセル領域までの画像を生成できることを見出した（図9参照）。
+</div>
+
+<div class="figure-ref">図9: 256²解像度で訓練されたLDMは、風景画像の意味合成のような空間条件付きタスクでより大きな解像度（ここでは512×1024）に汎化できる。（原論文Fig.9参照）</div>
+
+<div class="original">
+We exploit this behavior to also apply the super-resolution models in Sec. 4.4 and the inpainting models in Sec. 4.5 to generate large images between 5122 and 10242. For this application, the signal-to-noise ratio (induced by the scale of the latent space) significantly affects the results. In Sec. D.1 we illustrate this when learning an LDM on (i) the latent space as provided by a f = 4 model (KL-reg., see Tab. 8), and (ii) a rescaled version, scaled by the component-wise standard deviation. The latter, in combination with classifier-free guidance [32], also enables the direct synthesis of > 2562 images for the text-conditional LDM-KL-8-G as in Fig. 13.
+</div>
+<div class="translation">
+この挙動を活用し、4.4節の超解像モデルと4.5節のインペインティングモデルも512²から1024²の間の大きな画像を生成するために適用する。このアプリケーションでは、信号対雑音比（潜在空間のスケールにより誘導される）が結果に大きく影響する。D.1節では、(i) $f=4$ モデル（KL-reg.、表8参照）により提供される潜在空間、および (ii) 成分ごとの標準偏差でスケールされた再スケール版でLDMを学習する際のこれを例示する。後者は分類器なしガイダンス[32]と組み合わせることで、図13のようにテキスト条件付きLDM-KL-8-Gの256²を超える画像の直接合成も可能にする。
+</div>
+
+<h3>4.4. 潜在拡散による超解像</h3>
+<div class="original">
+LDMs can be efficiently trained for super-resolution by diretly conditioning on low-resolution images via concatenation (cf. Sec. 3.3). In a first experiment, we follow SR3 [72] and fix the image degradation to a bicubic interpolation with 4×-downsampling and train on ImageNet following SR3’s data processing pipeline. We use the f = 4 autoencoding model pretrained on OpenImages (VQ-reg., cf. Tab. 8) and concatenate the low-resolution conditioning y and the inputs to the UNet, i.e. τθ is the identity. Our qualitative and quantitative results (see Fig. 10 and Tab. 5) show competitive performance and LDM-SR outperforms SR3 in FID while SR3 has a better IS. A simple image regression model achieves the highest PSNR and SSIM scores; however these metrics do not align well with human perception [106] and favor blurriness over imperfectly aligned high frequency details [72].
+</div>
+<div class="translation">
+LDMは低解像度画像に連結を介して直接条件付けることで超解像のために効率的に訓練できる（3.3節参照）。最初の実験では、SR3[72]に従い、画像劣化を4倍ダウンサンプリングのバイキュービック補間に固定し、SR3のデータ処理パイプラインに従ってImageNetで訓練する。OpenImagesで事前学習された $f=4$ オートエンコーディングモデル（VQ-reg.、表8参照）を使用し、低解像度条件付け $y$ とUNetへの入力を連結する。すなわち $\tau_\theta$ は恒等写像である。我々の定性的・定量的結果（図10と表5参照）は競争力のある性能を示し、LDM-SRはFIDでSR3を上回り、SR3はより良いISを持つ。単純な画像回帰モデルが最高のPSNRとSSIMスコアを達成するが、これらの指標は人間の知覚とよく整合せず[106]、不完全に整列した高周波詳細よりもぼやけを好む[72]。
+</div>
+
+<div class="figure-ref">図10: ImageNet-Val上のImageNet 64→256超解像。LDM-SRはリアルなテクスチャの描画に利点があるが、SR3はより一貫した微細構造を合成できる。（原論文Fig.10参照）</div>
+
+<div class="original">
+Further, we conduct a user study comparing the pixel-baseline with LDM-SR. We follow SR3 [72] where human subjects were shown a low-res image in between two high-res images and asked for preference. The results in Tab. 4 affirm the good performance of LDM-SR. PSNR and SSIM can be pushed by using a post-hoc guiding mechanism [15] and we implement this image-based guider via a perceptual loss, see Sec. D.6.
+</div>
+<div class="translation">
+さらに、ピクセルベースラインとLDM-SRを比較するユーザー研究を実施する。SR3[72]に従い、被験者に低解像度画像を二つの高解像度画像の間に見せて好みを尋ねた。表4の結果はLDM-SRの良好な性能を裏付ける。PSNRとSSIMは事後ガイダンス機構[15]を用いることで押し上げられ、我々はこの画像ベースガイダーを知覚損失を介して実装する（D.6節参照）。
+</div>
+
+<table>
+<caption>表4: ユーザー研究。</caption>
+<tr><th></th><th>SR on ImageNet<br>Pixel-DM (f1)</th><th>SR on ImageNet<br>LDM-4</th><th>Inpainting on Places<br>LAMA [88]</th><th>Inpainting on Places<br>LDM-4</th></tr>
+<tr><td>タスク1: GTとの選好↑</td><td>16.0%</td><td>30.4%</td><td>13.6%</td><td>21.0%</td></tr>
+<tr><td>タスク2: 選好スコア↑</td><td>29.4%</td><td>70.6%</td><td>31.9%</td><td>68.1%</td></tr>
+</table>
+<p class="note">タスク1: 被験者に正解画像と生成画像を見せて好みを尋ねた。タスク2: 被験者は二つの生成画像から選ぶ必要があった。詳細はE.3.6。</p>
+
+<div class="original">
+Since the bicubic degradation process does not generalize well to images which do not follow this pre-processing, we also train a generic model, LDM-BSR, by using more diverse degradation. The results are shown in Sec. D.6.1.
+</div>
+<div class="translation">
+バイキュービック劣化過程はこの前処理に従わない画像にうまく汎化しないため、より多様な劣化を用いて汎用モデルLDM-BSRも訓練する。結果はD.6.1節に示す。
+</div>
+
+<table>
+<caption>表5: ImageNet-Val（256²）での4倍アップスケーリング結果。</caption>
+<tr><th>手法</th><th>FID↓</th><th>IS↑</th><th>PSNR↑</th><th>SSIM↑</th><th>パラメータ数</th><th>サンプル/秒(∗)</th></tr>
+<tr><td>画像回帰 [72]</td><td>15.2</td><td>121.1</td><td>27.9</td><td>0.801</td><td>625M</td><td>N/A</td></tr>
+<tr><td>SR3 [72]</td><td>5.2</td><td>180.1</td><td>26.4</td><td>0.762</td><td>625M</td><td>N/A</td></tr>
+<tr><td>LDM-4 (ours, 100 steps)</td><td>2.8†/4.8‡</td><td>166.3</td><td>24.4±3.8</td><td>0.69±0.14</td><td>169M</td><td>4.62</td></tr>
+<tr><td>LDM-4 (ours, big, 100 steps)</td><td>2.4†/4.3‡</td><td>174.9</td><td>24.7±4.1</td><td>0.71±0.15</td><td>552M</td><td>4.5</td></tr>
+<tr><td>LDM-4 (ours, 50 steps, guiding)</td><td>4.4†/6.4‡</td><td>153.7</td><td>25.8±3.7</td><td>0.74±0.12</td><td>184M</td><td>0.38</td></tr>
+</table>
+<p class="note">†: FID特徴量は検証分割で計算、‡: FID特徴量は訓練分割で計算、∗: NVIDIA A100で評価した訓練スループット。</p>
+
+<h3>4.5. 潜在拡散によるインペインティング</h3>
+<div class="original">
+Inpainting is the task of filling masked regions of an image with new content either because parts of the image are corrupted or to replace existing but undesired content within the image. We evaluate how our general approach for conditional image generation compares to more specialized, state-of-the-art approaches for this task. Our evaluation follows the protocol of LaMa [88], a recent inpainting model that introduces a specialized architecture relying on Fast Fourier Convolutions [8]. The exact training & evaluation protocol on Places [108] is described in Sec. E.2.2.
+</div>
+<div class="translation">
+インペインティングは、画像の一部が破損しているため、または画像内の既存の望ましくない内容を置き換えるために、画像のマスクされた領域を新しい内容で埋めるタスクである。我々は条件付き画像生成のための我々の一般的アプローチが、このタスクのためのより専門的で最先端のアプローチと比較してどうかを評価する。評価は、高速フーリエ畳み込み[8]に依存する専門アーキテクチャを導入した最近のインペインティングモデルLaMa[88]のプロトコルに従う。Places[108]での正確な訓練・評価プロトコルはE.2.2節に記述されている。
+</div>
+
+<table>
+<caption>表6: インペインティング効率の評価。†: GPU設定/バッチサイズの変動により図7からの偏差。</caption>
+<tr><th>モデル（正則化タイプ）</th><th>訓練サンプル/秒@256</th><th>サンプリング@256</th><th>サンプリング@512</th><th>訓練+検証時間/エポック</th><th>FID@2k エポック6</th></tr>
+<tr><td>LDM-1（第一段階なし）</td><td>0.11</td><td>0.26</td><td>0.07</td><td>20.66</td><td>24.74</td></tr>
+<tr><td>LDM-4 (KL, 注意あり)</td><td>0.32</td><td>0.97</td><td>0.34</td><td>7.66</td><td>15.21</td></tr>
+<tr><td>LDM-4 (VQ, 注意あり)</td><td>0.33</td><td>0.97</td><td>0.34</td><td>7.04</td><td>14.99</td></tr>
+<tr><td>LDM-4 (VQ, 注意なし)</td><td>0.35</td><td>0.99</td><td>0.36</td><td>6.66</td><td>15.95</td></tr>
+</table>
+
+<div class="original">
+We first analyze the effect of different design choices for the first stage. In particular, we compare the inpainting efficiency of LDM-1 (i.e. a pixel-based conditional DM) with LDM-4, for both KL and VQ regularizations, as well as VQ-LDM-4 without any attention in the first stage (see Tab. 8), where the latter reduces GPU memory for decoding at high resolutions. For comparability, we fix the number of parameters for all models. Tab. 6 reports the training and sampling throughput at resolution 2562 and 5122, the total training time in hours per epoch and the FID score on the validation split after six epochs. Overall, we observe a speed-up of at least 2.7× between pixel- and latent-based diffusion models while improving FID scores by a factor of at least 1.6×.
+</div>
+<div class="translation">
+まず第一段階の異なる設計選択の効果を分析する。特に、LDM-1（つまりピクセルベース条件付きDM）とLDM-4のインペインティング効率を、KLとVQの両正則化、および第一段階に注意を持たないVQ-LDM-4について比較する（表8参照）。後者は高解像度でのデコードのGPUメモリを削減する。比較可能性のため、全モデルのパラメータ数を固定する。表6は解像度256²と512²での訓練・サンプリングスループット、1エポックあたりの総訓練時間（時間）、6エポック後の検証分割でのFIDスコアを報告する。全体として、ピクセルベースと潜在ベースの拡散モデル間で少なくとも2.7倍の高速化を観察しつつ、FIDスコアを少なくとも1.6倍改善する。
+</div>
+
+<table>
+<caption>表7: Places[108]のテスト画像から30kの512×512クロップでのインペインティング性能の比較。40-50%列は画像領域の40-50%をインペインティングする必要がある難しい例で計算した指標。†は[88]で使用された元のテストセットが入手できなかったため我々のテストセットで再計算。</caption>
+<tr><th>手法</th><th>FID↓(40-50%)</th><th>LPIPS↓(40-50%)</th><th>FID↓(全サンプル)</th><th>LPIPS↓(全サンプル)</th></tr>
+<tr><td>LDM-4 (ours, big, w/ ft)</td><td>9.39</td><td>0.246±0.042</td><td>1.50</td><td>0.137±0.080</td></tr>
+<tr><td>LDM-4 (ours, big, w/o ft)</td><td>12.89</td><td>0.257±0.047</td><td>2.40</td><td>0.142±0.085</td></tr>
+<tr><td>LDM-4 (ours, w/ attn)</td><td>11.87</td><td>0.257±0.042</td><td>2.15</td><td>0.144±0.084</td></tr>
+<tr><td>LDM-4 (ours, w/o attn)</td><td>12.60</td><td>0.259±0.041</td><td>2.37</td><td>0.145±0.084</td></tr>
+<tr><td>LaMa [88]†</td><td>12.31</td><td>0.243±0.038</td><td>2.23</td><td>0.134±0.080</td></tr>
+<tr><td>LaMa [88]</td><td>12.0</td><td>0.24</td><td>2.21</td><td>0.14</td></tr>
+<tr><td>CoModGAN [107]</td><td>10.4</td><td>0.26</td><td>1.82</td><td>0.15</td></tr>
+<tr><td>RegionWise [52]</td><td>21.3</td><td>0.27</td><td>4.75</td><td>0.15</td></tr>
+<tr><td>DeepFill v2 [104]</td><td>22.1</td><td>0.28</td><td>5.20</td><td>0.16</td></tr>
+<tr><td>EdgeConnect [58]</td><td>30.5</td><td>0.28</td><td>8.37</td><td>0.16</td></tr>
+</table>
+
+<div class="original">
+The comparison with other inpainting approaches in Tab. 7 shows that our model with attention improves the overall image quality as measured by FID over that of [88]. LPIPS between the unmasked images and our samples is slightly higher than that of [88]. We attribute this to [88] only producing a single result which tends to recover more of an average image compared to the diverse results produced by our LDM cf. Fig. 21. Additionally in a user study (Tab. 4) human subjects favor our results over those of [88].
+</div>
+<div class="translation">
+表7での他のインペインティングアプローチとの比較は、注意付きの我々のモデルがFIDで測定される全体的画像品質を[88]より改善することを示す。マスクされていない画像と我々のサンプル間のLPIPSは[88]よりわずかに高い。我々はこれを、[88]が単一の結果のみを生成し、我々のLDMが生成する多様な結果と比較して平均画像をより多く回復する傾向があるためと帰する（図21参照）。さらにユーザー研究（表4）では、人間の被験者は[88]の結果より我々の結果を好む。
+</div>
+
+<div class="original">
+Based on these initial results, we also trained a larger diffusion model (big in Tab. 7) in the latent space of the VQ-regularized first stage without attention. Following [15], the UNet of this diffusion model uses attention layers on three levels of its feature hierarchy, the BigGAN [3] residual block for up- and downsampling and has 387M parameters instead of 215M. After training, we noticed a discrepancy in the quality of samples produced at resolutions 2562 and 5122, which we hypothesize to be caused by the additional attention modules. However, fine-tuning the model for half an epoch at resolution 5122 allows the model to adjust to the new feature statistics and sets a new state of the art FID on image inpainting (big, w/o attn, w/ ft in Tab. 7, Fig. 11.).
+</div>
+<div class="translation">
+これらの初期結果に基づき、注意なしのVQ正則化第一段階の潜在空間でより大きな拡散モデル（表7のbig）も訓練した。[15]に従い、この拡散モデルのUNetは特徴階層の3レベルで注意層を使用し、アップ/ダウンサンプリングにBigGAN[3]残差ブロックを用い、215Mではなく387Mパラメータを持つ。訓練後、解像度256²と512²で生成されるサンプル品質に不一致を認め、これは追加の注意モジュールに起因すると仮説を立てる。しかし、解像度512²で半エポックファインチューニングすることでモデルは新たな特徴統計に適応でき、画像インペインティングで新たな最先端FIDを設定する（表7のbig, w/o attn, w/ ft、図11参照）。
+</div>
+
+<div class="figure-ref">図11: 我々のbig, w/ ftインペインティングモデルによる物体除去の定性的結果。より多くの結果は図22参照。（原論文Fig.11参照）</div>
+
+<h2>5. Limitations & Societal Impact（限界と社会的影響）</h2>
+<h3>限界</h3>
+<div class="original">
+While LDMs significantly reduce computational requirements compared to pixel-based approaches, their sequential sampling process is still slower than that of GANs. Moreover, the use of LDMs can be questionable when high precision is required: although the loss of image quality is very small in our f = 4 autoencoding models (see Fig. 1), their reconstruction capability can become a bottleneck for tasks that require fine-grained accuracy in pixel space. We assume that our superresolution models (Sec. 4.4) are already somewhat limited in this respect.
+</div>
+<div class="translation">
+LDMはピクセルベースアプローチと比較して計算要件を大幅に削減するが、その逐次サンプリング過程は依然としてGANより遅い。さらに、高い精度が要求される場合、LDMの使用は疑問視され得る：我々の $f=4$ オートエンコーディングモデルでは画質の損失は非常に小さいが（図1参照）、その再構成能力はピクセル空間で細粒度の精度を必要とするタスクのボトルネックになり得る。我々の超解像モデル（4.4節）はこの点で既にいくらか制限されていると考える。
+</div>
+
+<h3>社会的影響</h3>
+<div class="original">
+Generative models for media like imagery are a double-edged sword: On the one hand, they enable various creative applications, and in particular approaches like ours that reduce the cost of training and inference have the potential to facilitate access to this technology and democratize its exploration. On the other hand, it also means that it becomes easier to create and disseminate manipulated data or spread misinformation and spam. In particular, the deliberate manipulation of images (“deep fakes”) is a common problem in this context, and women in particular are disproportionately affected by it [13,24].
+</div>
+<div class="translation">
+画像のようなメディアのための生成モデルは諸刃の剣である：一方で、様々な創造的応用を可能にし、特に我々のように訓練と推論のコストを削減するアプローチはこの技術へのアクセスを容易にし、その探索を民主化する可能性がある。他方で、操作されたデータを作成・普及させたり、誤情報やスパムを広めたりすることが容易になることも意味する。特に画像の意図的な操作（「ディープフェイク」）はこの文脈で一般的な問題であり、女性が特に不釣り合いに影響を受けている[13,24]。
+</div>
+
+<div class="original">
+Generative models can also reveal their training data [5, 90], which is of great concern when the data contain sensitive or personal information and were collected without explicit consent. However, the extent to which this also applies to DMs of images is not yet fully understood.
+</div>
+<div class="translation">
+生成モデルは訓練データを明らかにすることもあり[5,90]、データが機密または個人情報を含み、明示的な同意なしに収集された場合に大きな懸念となる。しかし、これが画像のDMにもどの程度当てはまるかはまだ十分に理解されていない。
+</div>
+
+<div class="original">
+Finally, deep learning modules tend to reproduce or exacerbate biases that are already present in the data [22, 38, 91]. While diffusion models achieve better coverage of the data distribution than e.g. GAN-based approaches, the extent to which our two-stage approach that combines adversarial training and a likelihood-based objective misrepresents the data remains an important research question.
+</div>
+<div class="translation">
+最後に、深層学習モジュールはデータに既に存在するバイアスを再現または悪化させる傾向がある[22,38,91]。拡散モデルはGANベースアプローチなどよりデータ分布の良いカバレッジを達成するが、敵対的訓練と尤度ベース目的を組み合わせた我々の二段階アプローチがデータをどの程度誤って表現するかは重要な研究課題のままである。
+</div>
+
+<h2>6. Conclusion（結論）</h2>
+<div class="original">
+We have presented latent diffusion models, a simple and efficient way to significantly improve both the training and sampling efficiency of denoising diffusion models without degrading their quality. Based on this and our cross-attention conditioning mechanism, our experiments could demonstrate favorable results compared to state-of-the-art methods across a wide range of conditional image synthesis tasks without task-specific architectures.
+</div>
+<div class="translation">
+我々は潜在拡散モデルを提示した。これはノイズ除去拡散モデルの品質を低下させずに訓練とサンプリングの両方の効率を大幅に改善する単純で効率的な方法である。これと我々のクロスアテンション条件付け機構に基づき、実験はタスク固有アーキテクチャなしに幅広い条件付き画像合成タスクにわたって最先端手法と比較して良好な結果を示すことができた。
+</div>
+
+<p class="note">（参考文献は省略。原論文を参照のこと。）</p>
+
+</body>
+</html>
